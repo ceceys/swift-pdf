@@ -10,7 +10,7 @@
     <AssemblyName>SwiftPdf</AssemblyName>
     <RootNamespace>SwiftPdf</RootNamespace>
     <!-- Sürüm etiketi (vX.Y.Z) ve SURUM-NOTLARI.md'nin ilk bölümü bununla aynı olmalı; GitHub Actions denetler. -->
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Product>SWIFT PDF</Product>
     <Description>Kuveyt Türk "Giden Döviz Transfer İşleminiz" mailini tek sayfa A4 SWIFT belgesine çevirir</Description>
     <Authors>Cuma Ali Dirik</Authors>

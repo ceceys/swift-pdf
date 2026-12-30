@@ -7,7 +7,7 @@
 ; Sessiz kurulum bitince program [Run]'daki WizardSilent satırıyla yeniden açılır.
 
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.1.1"
 #endif
 #ifndef PublishDir
   #define PublishDir "..\publish"

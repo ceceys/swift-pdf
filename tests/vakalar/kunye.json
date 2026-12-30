@@ -113,6 +113,12 @@
   "tutar": "1.250,00",
   "doviz": "EUR"
  },
+ "t19-iletilen": {
+  "ref": "100000001",
+  "tarih": "2026-01-15",
+  "tutar": "1.250,00",
+  "doviz": "EUR"
+ },
  "_kesik_olabilir": [
   "t08-bosluksuz"
  ]

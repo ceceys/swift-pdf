@@ -32,6 +32,7 @@ public static partial class SwiftParser
         public double LastLabelX1 = double.NaN;
         public bool HasValue;
         public string? PreValue;       // ":" gelmeden önce etiketin yanında görülen değer parçası
+        public int PreLines;           // PreValue kaç satırdı
     }
 
     // Bölüm adına göre şablon sütunları (Python sürümündeki SEP_COL / SEP_INDENT ile aynı).
@@ -57,10 +58,42 @@ public static partial class SwiftParser
     public static List<SwiftMessage> Parse(byte[] pdf)
     {
         var lines = ReadLines(pdf);
+        var result = ParseBlocks(lines, i => !lines[i].Courier && IsTitle(lines[i].Text));
+        // Başlık hiç tanınmadıysa (banka ya da mail programı yazıyı değiştirmiş olabilir) "Message Header"
+        // ayracından geriye gidilir: SWIFT bloğu, ayraçtan önceki ilk Courier satırında (tarih) başlar.
+        return result.Count > 0 ? result : ParseBlocks(lines, i => IsBlockStart(lines, i));
+    }
+
+    /// <summary>
+    /// "SWIFT MESAJI" başlığı mı? Türkçe bir mail iletildiğinde büyük harfe çevirme Türkçe kuralla yapılır ve
+    /// başlık "SWİFT MESAJİ" olur; İ, ı ve i aynı harf sayılır.
+    /// </summary>
+    internal static bool IsTitle(string text) =>
+        text.Replace('İ', 'I').Replace('ı', 'I').Replace("\u0307", "").Trim().TrimEnd(':')
+            .ToUpperInvariant() == "SWIFT MESAJI";
+
+    /// <summary>Satır i'den sonra gelen ilk dolu satırlar Courier ve en çok üç satır sonra "Message Header" ayracı var mı?</summary>
+    private static bool IsBlockStart(List<VLine> lines, int i)
+    {
+        if (lines[i].Courier) return false;
+        int seen = 0;
+        for (int j = i + 1; j < lines.Count && seen < 4; j++)
+        {
+            var t = lines[j].Text;
+            if (t.Length == 0) continue;
+            if (!lines[j].Courier) return false;
+            if (t.StartsWith("---", StringComparison.Ordinal) && t.Contains("Message Header", StringComparison.Ordinal)) return true;
+            seen++;
+        }
+        return false;
+    }
+
+    private static List<SwiftMessage> ParseBlocks(List<VLine> lines, Func<int, bool> isStart)
+    {
         var result = new List<SwiftMessage>();
         for (int i = 0; i < lines.Count; i++)
         {
-            if (lines[i].Courier || lines[i].Text != "SWIFT MESAJI") continue;
+            if (!isStart(i)) continue;
             var msg = new SwiftMessage { Intro = ReadIntro(lines, i) };
 
             var block = new List<VLine>();
@@ -157,7 +190,7 @@ public static partial class SwiftParser
     {
         int start = -1;
         for (int k = swiftIndex - 1; k >= Math.Max(0, swiftIndex - 8); k--)
-            if (lines[k].Text.StartsWith("Değerli Müşterimiz", StringComparison.Ordinal)) { start = k; break; }
+            if (lines[k].Text.StartsWith("Değerli Mü", StringComparison.Ordinal)) { start = k; break; }
         if (start < 0) return "";
         var parts = lines.Skip(start + 1).Take(swiftIndex - start - 1)
             .Select(l => l.Text).Where(t => t.Length > 0);
@@ -285,10 +318,16 @@ public static partial class SwiftParser
         var split = lines.Select(l => SplitLine(l, colonX, charW)).ToList();
         var texts = split.Select(s => (Label: BuildText(s.Lab), Value: BuildText(s.Val))).ToList();
 
+        double innerGap = InnerLineGap(lines, charW);
+
         void Attach(Row row, string v)
         {
+            // Etiketin yanında başlayıp ":" satırının altında biten değer de ortalanmıştır: üstte kaç satır
+            // varsa altta da o kadar satır bu değere aittir ("Operator(s)   ...(XYZ" + ":" + "ABC)").
+            int above = prefixLines + row.PreLines;
             AttachValue(row, ref prefix, v);
-            owed = prefixLines;
+            row.PreLines = 0;
+            owed = above;
             prefixLines = 0;
         }
 
@@ -313,7 +352,7 @@ public static partial class SwiftParser
             //    hizalı) ve yarım kalmış banka adının devamı bu kurala girmez.
             bool bankLine = value.StartsWith('(') && holder is { Label: "BICFI" } or { Kind: LineKind.Normal };
             bool bankCont = holder is { Kind: LineKind.Normal } && !holder.Value.EndsWith(')');
-            if (valueOnly && !bankLine && !bankCont && IsCenteredPrefix(lines, texts, idx))
+            if (valueOnly && !bankLine && !bankCont && IsCenteredPrefix(lines, texts, idx, charW, innerGap))
             {
                 prefix = prefix == null ? value : Join(prefix, value);
                 prefixLines++;
@@ -333,8 +372,17 @@ public static partial class SwiftParser
                     if (hasColon) { Attach(pending, v!); holder = pending; }
                     else if (v != null)
                     {
-                        if (pending.HasValue) { pending.Value = Join(pending.Value, v); holder = pending; }
-                        else pending.PreValue = pending.PreValue == null ? v : Join(pending.PreValue, v);
+                        if (pending.HasValue)
+                        {
+                            pending.Value = Join(pending.Value, v);
+                            holder = pending;
+                            if (owed > 0) owed--;
+                        }
+                        else
+                        {
+                            pending.PreValue = pending.PreValue == null ? v : Join(pending.PreValue, v);
+                            pending.PreLines++;
+                        }
                     }
                     continue;
                 }
@@ -345,7 +393,7 @@ public static partial class SwiftParser
                 rows.Add(row);
                 pending = row;
                 if (hasColon) { Attach(row, v!); holder = row; }
-                else { row.PreValue = v; holder = null; }
+                else { row.PreValue = v; row.PreLines = v == null ? 0 : 1; holder = null; }
                 continue;
             }
 
@@ -411,9 +459,11 @@ public static partial class SwiftParser
     /// <summary>
     /// Satır idx, alttaki ":" satırına ait ortalanmış değerin üst parçası mı? Hücre dikeyde ortalandığı için ":"
     /// satırının tam aynası uzaklıkta, arada başka ":" olmadan, bir değer satırı daha bulunur. Aradaki etiket
-    /// parçaları (iki satıra bölünmüş etiket) sayılmaz.
+    /// parçaları (iki satıra bölünmüş etiket) sayılmaz. Hücre sayfa sonunda bölünmüşse ayna aranamaz; o zaman
+    /// satır aralığına bakılır.
     /// </summary>
-    private static bool IsCenteredPrefix(List<VLine> lines, List<(string Label, string Value)> texts, int idx)
+    private static bool IsCenteredPrefix(List<VLine> lines, List<(string Label, string Value)> texts, int idx,
+        double charW, double innerGap)
     {
         bool HasColon(int i) => texts[i].Value.StartsWith(':');
         bool ValueOnly(int i) => texts[i].Label.Length == 0 && texts[i].Value.Length > 0 && !HasColon(i);
@@ -427,6 +477,15 @@ public static partial class SwiftParser
         }
         if (k >= lines.Count) return false;
         double d = lines[k].Y - lines[idx].Y;
+        // Tablo satırları birbirinin üstüne binmez: ":" satırına yarım satırdan yakın duran değer o satırındır.
+        if (d < 1.1 * charW) return true;
+        if (Page(lines[k]) != Page(lines[idx]))
+        {
+            // Hücre içi satır aralığından belirgin uzakta başlayan değer önceki hücrenin devamı değildir;
+            // ":" sonraki sayfada kaldıysa oraya aittir.
+            return idx > 0 && Page(lines[idx - 1]) == Page(lines[idx])
+                && !double.IsNaN(innerGap) && lines[idx].Y - lines[idx - 1].Y > innerGap + 1.0;
+        }
         for (int m = k + 1; m < lines.Count; m++)
         {
             if (HasColon(m)) return false;
@@ -435,6 +494,24 @@ public static partial class SwiftParser
             if (Math.Abs(dm - d) <= 1.5) return ValueOnly(m);
         }
         return false;
+    }
+
+    private static int Page(VLine l) => (int)(l.Y / PageStride);
+
+    /// <summary>
+    /// Aynı hücrede alt alta duran iki satırın aralığı: bölümdeki en küçük tam satır aralığı. Yarım satırlık
+    /// kaymalar (ortalanmış ":") sayılmaz. Hücre boşluğu olmayan tablolarda satır aralığıyla aynı çıkar.
+    /// </summary>
+    private static double InnerLineGap(List<VLine> lines, double charW)
+    {
+        double min = double.NaN;
+        for (int i = 1; i < lines.Count; i++)
+        {
+            double g = lines[i].Y - lines[i - 1].Y;
+            if (g < 1.2 * charW || Page(lines[i]) != Page(lines[i - 1])) continue;
+            if (double.IsNaN(min) || g < min) min = g;
+        }
+        return min;
     }
 
     /// <summary>

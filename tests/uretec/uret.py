@@ -169,6 +169,10 @@ def vakalar():
         ekle(m, "Creditor Agent", copy.deepcopy(blok))
     sec(m, "Message Text")["rows"] += [L("Purpose"), KV("Code", "GDDS"), L("Regulatory Reporting"), L("Details"),
                                        KV("Code", "TR01"), KV("Information", "IMPORT OF GOODS TEXTILE MACHINERY")]
+
+    # İletilen (Fwd) mail: başlık Türkçe büyük harfle "SWİFT MESAJİ" olur (main'de), operatör satırı alta kayar.
+    m = yeni("t19-iletilen")
+    kv_degis(m, "Operator(s)", "Example -----> ornek(ABC EXAMPLE)", bolum="Interventions")
     return v
 
 
@@ -184,6 +188,8 @@ def main():
         assert S.expected_lines(geri) == S.expected_lines(m), ad
         (BEK / f"{ad}.txt").write_text("\n".join(S.expected_lines(m)) + "\n", encoding="utf-8")
         kunyeler[ad] = kunye(m)
+        if ad == "t19-iletilen":
+            h = h.replace("SWIFT MESAJI", "SWİFT MESAJİ").replace("Değerli Müşterimiz", "Değerli Müsterimiz")
         a, b = S.table_span(h)
         (VAKA / f"{ad}.html").write_text(h[:a] + BASI + h[a:b] + SONU + h[b:], encoding="utf-8")
         sayi += 1

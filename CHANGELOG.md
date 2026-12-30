@@ -1,5 +1,12 @@
 # Değişiklikler
 
+## 1.1.1 — 2026-12-30
+
+- İletilen mailler: başlık Türkçe büyük harf kuralıyla "SWİFT MESAJİ" olunca da tanınır. Başlık hiç tanınmazsa
+  SWIFT bloğu "Message Header" ayracından bulunur.
+- Etiketin yanında başlayıp ":" satırının altında biten değer ("Operator(s)") bölünmez, alttaki satıra karışmaz.
+- Sayfa sonunda bölünen hücrede değer önceki satıra yazılmaz ("Creation Date Time", "Text").
+
 ## 1.1.0 — 2026-10-13
 
 - Program içi güncelleme (GitHub Releases): açılışta en çok 12 saatte bir denetim, pencerenin üstünde tek satırlık
